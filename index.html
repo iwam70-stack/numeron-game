@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4桁数当てゲーム - Select Difficulty</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&family=Inter:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            transition: background-color 0.5s ease;
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        #timer-bar {
+            transition: width 0.1s linear;
+        }
+        .difficulty-btn.active {
+            outline: 2px solid white;
+            transform: scale(1.05);
+        }
+        @keyframes bounce-in {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); opacity: 1; }
+            70% { transform: scale(0.9); }
+            100% { transform: scale(1); }
+        }
+        .animate-result {
+            animation: bounce-in 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="max-w-xl w-full glass-card rounded-3xl shadow-2xl p-6 space-y-6 text-slate-200 relative overflow-hidden">
+        <!-- ヘッダー -->
+        <div class="text-center">
+            <h1 class="text-3xl font-bold text-blue-400 mb-1 tracking-tighter">NUMBER GUESS</h1>
+            <div id="difficulty-badge" class="inline-block px-3 py-1 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300 uppercase tracking-widest mb-4">
+                NORMAL MODE
+            </div>
+        </div>
+
+        <!-- 難易度セレクター -->
+        <div id="difficulty-selector" class="grid grid-cols-3 gap-2 mb-4">
+            <button onclick="setDifficulty('easy')" class="difficulty-btn bg-green-600 hover:bg-green-500 py-2 rounded-lg text-xs font-bold transition-all" id="btn-easy">EASY</button>
+            <button onclick="setDifficulty('normal')" class="difficulty-btn bg-blue-600 hover:bg-blue-500 py-2 rounded-lg text-xs font-bold transition-all active" id="btn-normal">NORMAL</button>
+            <button onclick="setDifficulty('hard')" class="difficulty-btn bg-red-600 hover:bg-red-500 py-2 rounded-lg text-xs font-bold transition-all" id="btn-hard">HARD</button>
+        </div>
+
+        <!-- ターゲット表示エリア -->
+        <div class="flex justify-center space-x-2">
+            <div id="digit-0" class="w-12 h-16 bg-slate-900 border border-slate-700 text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner">?</div>
+            <div id="digit-1" class="w-12 h-16 bg-slate-900 border border-slate-700 text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner">?</div>
+            <div id="digit-2" class="w-12 h-16 bg-slate-900 border border-slate-700 text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner">?</div>
+            <div id="digit-3" class="w-12 h-16 bg-slate-900 border border-slate-700 text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner">?</div>
+        </div>
+
+        <!-- 結果表示オーバーレイ (初期は非表示) -->
+        <div id="result-overlay" class="hidden text-center py-4">
+            <h2 id="result-title" class="text-4xl font-black mb-2 animate-result"></h2>
+            <p id="result-reason" class="text-sm text-slate-400 uppercase tracking-widest mb-4"></p>
+        </div>
+
+        <!-- タイマーとメッセージ -->
+        <div id="timer-container" class="space-y-2 opacity-0 transition-opacity">
+            <div class="flex justify-between text-xs font-bold px-1">
+                <span id="game-status-label">TURN TIMER ACTIVE</span>
+                <span>残り: <span id="remaining-count">8</span>回</span>
+            </div>
+            <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden">
+                <div id="timer-bar" class="bg-blue-500 h-full w-full"></div>
+            </div>
+        </div>
+
+        <!-- 入力エリア -->
+        <div id="input-section" class="space-y-4">
+            <div class="flex space-x-2">
+                <input type="text" id="user-input" maxlength="4" placeholder="4桁入力" 
+                    class="flex-1 bg-slate-900 border-2 border-slate-700 rounded-xl px-4 py-3 focus:border-blue-500 focus:outline-none text-xl tracking-widest text-center font-mono text-white">
+                <button id="guess-btn" class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-3 rounded-xl font-bold transition-all transform active:scale-95 shadow-lg">
+                    予想
+                </button>
+            </div>
+            <p id="error-msg" class="text-red-400 text-xs text-center hidden">※重複しない4桁の数字を入力してください</p>
+        </div>
+
+        <!-- 履歴エリア -->
+        <div class="border-t border-slate-700 pt-4">
+            <h2 class="text-[10px] font-bold text-slate-500 mb-3 uppercase tracking-[0.2em] text-center">Analytic History</h2>
+            <div id="history-list" class="grid grid-cols-3 gap-2 text-xs font-mono">
+                <!-- 履歴追加 -->
+            </div>
+        </div>
+
+        <!-- リセットボタン -->
+        <button id="reset-btn" class="hidden w-full bg-white text-slate-900 py-3 rounded-xl font-black transition-all hover:bg-slate-200 uppercase">
+            New Game
+        </button>
+    </div>
+
+    <script>
+        // ゲーム設定
+        const DIFFICULTIES = {
+            easy: { attempts: 10, turnTime: null, label: "EASY MODE", color: "#064e3b" },
+            normal: { attempts: 8, turnTime: 30, label: "NORMAL MODE", color: "#0f172a" },
+            hard: { attempts: 7, turnTime: 15, label: "HARD MODE", color: "#450a0a" }
+        };
+
+        let currentDifficulty = 'normal';
+        let targetNumbers = [];
+        let attempts = 0;
+        let timeLeft = null;
+        let timerInterval = null;
+        let isGameOver = false;
+
+        const userInput = document.getElementById('user-input');
+        const guessBtn = document.getElementById('guess-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const historyList = document.getElementById('history-list');
+        const remainingCountSpan = document.getElementById('remaining-count');
+        const errorMsg = document.getElementById('error-msg');
+        const timerBar = document.getElementById('timer-bar');
+        const timerContainer = document.getElementById('timer-container');
+        const statusLabel = document.getElementById('game-status-label');
+        const difficultyBadge = document.getElementById('difficulty-badge');
+        const resultOverlay = document.getElementById('result-overlay');
+        const resultTitle = document.getElementById('result-title');
+        const resultReason = document.getElementById('result-reason');
+        const inputSection = document.getElementById('input-section');
+
+        function setDifficulty(mode) {
+            if (isGameOver || attempts > 0) {
+                if (!confirm("現在のゲームを中断して難易度を変更しますか？")) return;
+            }
+            currentDifficulty = mode;
+            
+            document.querySelectorAll('.difficulty-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`btn-${mode}`).classList.add('active');
+            
+            initGame();
+        }
+
+        function initGame() {
+            resetTimer();
+            const config = DIFFICULTIES[currentDifficulty];
+            
+            targetNumbers = generateTargetNumbers();
+            attempts = 0;
+            isGameOver = false;
+            
+            difficultyBadge.textContent = config.label;
+            document.body.style.backgroundColor = config.color;
+            remainingCountSpan.textContent = config.attempts;
+            historyList.innerHTML = '';
+            userInput.value = '';
+            userInput.disabled = false;
+            guessBtn.disabled = false;
+            resetBtn.classList.add('hidden');
+            errorMsg.classList.add('hidden');
+            resultOverlay.classList.add('hidden');
+            inputSection.classList.remove('hidden');
+            document.getElementById('difficulty-selector').classList.remove('hidden');
+            
+            statusLabel.textContent = "SYSTEM ONLINE";
+            statusLabel.className = "text-blue-400";
+
+            if (config.turnTime) {
+                timerContainer.style.opacity = "1";
+                startTurnTimer();
+            } else {
+                timerContainer.style.opacity = "0";
+            }
+
+            for (let i = 0; i < 4; i++) {
+                const el = document.getElementById(`digit-${i}`);
+                el.textContent = '?';
+                el.className = 'w-12 h-16 bg-slate-900 border border-slate-700 text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner';
+            }
+            
+            userInput.focus();
+        }
+
+        function resetTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+        }
+
+        function startTurnTimer() {
+            resetTimer();
+            const config = DIFFICULTIES[currentDifficulty];
+            if (!config.turnTime) return;
+
+            timeLeft = config.turnTime;
+            updateTimerDisplay();
+
+            timerInterval = setInterval(() => {
+                timeLeft -= 0.1;
+                updateTimerDisplay();
+
+                if (timeLeft <= 0) {
+                    endGame(false, "TIME EXPIRED (TURN)");
+                }
+            }, 100);
+        }
+
+        function updateTimerDisplay() {
+            const config = DIFFICULTIES[currentDifficulty];
+            const percentage = (timeLeft / config.turnTime) * 100;
+            timerBar.style.width = `${Math.max(0, percentage)}%`;
+
+            if (timeLeft <= 3) {
+                timerBar.classList.remove('bg-blue-500');
+                timerBar.classList.add('bg-red-500');
+                statusLabel.textContent = "HURRY UP!";
+                statusLabel.className = "text-red-500 animate-pulse";
+            } else {
+                timerBar.classList.remove('bg-red-500');
+                timerBar.classList.add('bg-blue-500');
+                statusLabel.textContent = "TURN TIMER ACTIVE";
+                statusLabel.className = "text-blue-400";
+            }
+        }
+
+        function generateTargetNumbers() {
+            const nums = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+            const result = [];
+            for (let i = 0; i < 4; i++) {
+                const randomIndex = Math.floor(Math.random() * nums.length);
+                result.push(nums.splice(randomIndex, 1)[0]);
+            }
+            return result;
+        }
+
+        function toHalfWidth(str) {
+            return str.replace(/[０-９]/g, function(s) {
+                return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
+            });
+        }
+
+        function checkGuess() {
+            if (isGameOver) return;
+            
+            let val = toHalfWidth(userInput.value.trim());
+            userInput.value = val;
+
+            if (!/^\d{4}$/.test(val) || new Set(val).size !== 4) {
+                errorMsg.classList.remove('hidden');
+                userInput.focus();
+                return;
+            }
+            errorMsg.classList.add('hidden');
+
+            attempts++;
+            const userNums = val.split('').map(Number);
+            let hit = 0;
+            let blow = 0;
+
+            userNums.forEach((num, index) => {
+                if (num === targetNumbers[index]) {
+                    hit++;
+                } else if (targetNumbers.includes(num)) {
+                    blow++;
+                }
+            });
+
+            addHistory(val, hit, blow);
+            updateStatus(hit);
+            userInput.value = '';
+            
+            if (!isGameOver) {
+                startTurnTimer();
+                userInput.focus();
+            }
+        }
+
+        function addHistory(val, hit, blow) {
+            const div = document.createElement('div');
+            div.className = "flex flex-col items-center bg-slate-900 border border-slate-700 p-2 rounded-lg animate-slide-in text-center shadow-lg";
+            let resultClass = (hit === 4) ? "text-green-400" : "text-blue-400";
+            
+            div.innerHTML = `
+                <span class="text-[10px] text-slate-600 mb-1">#${attempts.toString().padStart(2, '0')}</span>
+                <span class="font-bold tracking-widest text-base text-slate-200">${val}</span>
+                <span class="font-bold mt-1 ${resultClass}">${hit}H ${blow}B</span>
+            `;
+            historyList.appendChild(div);
+        }
+
+        function updateStatus(hit) {
+            const config = DIFFICULTIES[currentDifficulty];
+            const remaining = config.attempts - attempts;
+            remainingCountSpan.textContent = Math.max(0, remaining);
+
+            if (hit === 4) {
+                endGame(true, "TARGET NEUTRALIZED");
+            } else if (remaining <= 0) {
+                endGame(false, "OUT OF ATTEMPTS");
+            }
+        }
+
+        function endGame(isWin, reason) {
+            isGameOver = true;
+            resetTimer();
+            userInput.disabled = true;
+            guessBtn.disabled = true;
+            resetBtn.classList.remove('hidden');
+            inputSection.classList.add('hidden');
+            document.getElementById('difficulty-selector').classList.add('hidden');
+
+            // 結果テキストの表示
+            resultOverlay.classList.remove('hidden');
+            resultTitle.textContent = isWin ? "MISSION CLEAR" : "MISSION FAILED";
+            resultTitle.className = `text-4xl font-black mb-2 animate-result ${isWin ? 'text-green-400' : 'text-red-500'}`;
+            resultReason.textContent = reason;
+
+            targetNumbers.forEach((num, i) => {
+                const el = document.getElementById(`digit-${i}`);
+                el.textContent = num;
+                el.className = `w-12 h-16 ${isWin ? 'bg-green-600' : 'bg-red-600'} text-white flex items-center justify-center text-3xl font-bold rounded-lg shadow-inner border-none`;
+            });
+
+            statusLabel.textContent = isWin ? "SUCCESS" : "FAILURE";
+            statusLabel.className = isWin ? "text-green-400 font-bold" : "text-red-500 font-bold";
+            resetBtn.focus();
+        }
+
+        guessBtn.addEventListener('click', checkGuess);
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') checkGuess();
+        });
+        resetBtn.addEventListener('click', initGame);
+
+        window.onload = initGame;
+    </script>
+
+    <style>
+        @keyframes slide-in {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .animate-slide-in {
+            animation: slide-in 0.2s ease-out forwards;
+        }
+    </style>
+</body>
+</html>
